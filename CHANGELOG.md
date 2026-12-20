@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.19 - 2026-12-20
+
+- Added four secondary-report SAML/CVE-2026-88779 source IPs as a separately labelled correlation-only group.
+- Added Sygnia `80974ca9.sig` and `LoginIcon.sig` filename pivots, plus `/nsconmsg` and secondary User-Agent markers.
+- Added GTIG's `chmod u+s /bin/sh` command variant to behavioral detection.
+- Expanded live artifact matching to relative IOC filenames and wildcard paths, and added dedicated SSH key and TCP/37512 Dropbear backdoor checks.
+- Implemented previously documented watchTowr filenames and key paths across file, process/configuration, and network checks.
+
 ## 1.18 - 2026-10-28
 
 - Added 26 previously missing Zscaler exploitation source IPs from the 16 October original report as a separately labelled correlation-only group in offline/live network matching and IOC output.
