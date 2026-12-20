@@ -2,7 +2,7 @@
 # NetScaler CTX697096 Threat Hunt Helper
 # Defensive/read-only hunting for CVE-2026-88771 / CVE-2026-88772 / CVE-2026-88779 activity and related post-exploitation.
 #
-# Sources used for indicators and hunt logic (reviewed through 2026-10-28):
+# Sources used for indicators and hunt logic (reviewed through 2026-12-20):
 #   - Citrix CTX697096 security bulletin:
 #     https://support.citrix.com/external/article/CTX697096
 #   - NetScaler Console CVE-2026-107406 remediation guidance:
@@ -82,7 +82,7 @@ if (( BASH_VERSINFO[0] < 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 3) ))
   exit 2
 fi
 
-VERSION="1.18"
+VERSION="1.19"
 SCRIPT_NAME="NetScaler CTX697096 Threat Hunt Helper"
 REPORT="${NETSCALER_HUNT_REPORT:-$(pwd -P)/netscaler_hunt_$(date +%Y%m%d_%H%M%S).log}"
 FINDINGS_FILE="${NETSCALER_HUNT_FINDINGS_FILE:-$(pwd -P)/netscaler_findings_$(date +%Y%m%d_%H%M%S).txt}"
@@ -311,6 +311,14 @@ ZSCALER_SOURCE_IPS=(
   "207.48.184.10"
 )
 
+# Secondary-report SAML sources. Require request-path/time correlation; scanner traffic alone is not compromise evidence.
+SAML_SOURCE_IPS=(
+  "38.60.206.53"
+  "38.60.212.144"
+  "149.102.254.17"
+  "130.94.19.84"
+)
+
 # PHP2Shell honeypot sources are separate from NetScaler campaign indicators.
 PHP2SHELL_HONEYPOT_IPS=(
   "15.204.59.70"
@@ -378,6 +386,8 @@ IOC_PATHS=(
   "/var/netscaler/gui/vpn/scripts/linux/1bd8a664.sig"
   "/netscaler/ns_gui/vpn/scripts/linux/nsgclient.sig"
   "/netscaler/ns_gui/vpn/scripts/linux/e6ee7c85.sig"
+  "80974ca9.sig"
+  "LoginIcon.sig"
   "/netscaler/ns_gui/vpn/c88771.json"
   "/vpn/media/nsgclient.ico"
   "/var/netscaler/logon/LogonPoint/.local_journal"
@@ -488,6 +498,12 @@ IOC_PATHS=(
   "/var/tmp/.nsmon/.state"
   "/var/tmp/.s"
   "/files/kw2-freebsd-x64-s11"
+  "/nsconmsg"
+  "x.php"
+  ".x.php"
+  "health.php"
+  "pwn.txt"
+  "p.txt"
   "Nx_7508.html"
   "Nx_7508.php"
   "Nx_7508.pl"
@@ -634,6 +650,9 @@ LOG_PATTERNS=(
   "/vpn/scripts/"
   "/nf/auth/doAuthentication\.do"
   "/nf/auth/getAuthenticationRequirements\.do"
+  "/nsconmsg"
+  "Team-NetScaler-Inventory"
+  'K:[A-Za-z0-9+/=]{8,}#'
   "/logon/LogonPoint/tmindex\.html"
   "/logon/LogonPoint/index\.html"
   "/vpn/index\.html"
@@ -689,7 +708,7 @@ LOG_PATTERNS=(
   "/var/tmp/\.ns_data"
   "ns_monuploadd_err\.pl"
   "/var/netscaler/\.ns_suidcmd"
-  "chmod[[:space:]]+6555[[:space:]]+/bin/sh"
+  "chmod[[:space:]]+(6555|u\+s)[[:space:]]+/bin/sh"
   "/var/run/httpd\.pid"
   "update_result_3567cs.tgz"
   "update_result_[^[:space:]/]*\.tgz"
@@ -720,6 +739,7 @@ LOG_PATTERNS=(
   "walk"
   "support1"
   "hGLHNG47ISWLin1Ik3o2KzgPLphQ3mjkGdp6DSeAiLo"
+  "SHA256:hGLHNG47ISWLin1Ik3o2KzgPLphQ3mjkGdp6DSeAiLo"
   "ssh-ed25519[[:space:]]+AAAAC3NzaC1lZDI1NTE5AAAAIByuCHWk9qsqn0xD6eO4wSOwiF8b8m6Gb\+s6\+nue13s3"
   "lo@vps"
   "uid=0\(root\)"
@@ -1095,7 +1115,7 @@ build_regex_from_array() {
 
 build_network_ioc_regex() {
   local regex="" item escaped
-  for item in "${IOC_IPS[@]}" "${ZSCALER_SOURCE_IPS[@]}"; do
+  for item in "${IOC_IPS[@]}" "${ZSCALER_SOURCE_IPS[@]}" "${SAML_SOURCE_IPS[@]}"; do
     [[ -n "$regex" ]] && regex+="|"
     regex+="${item//./\.}"
   done
@@ -1313,6 +1333,9 @@ show_iocs() {
   printf '\nZscaler exploitation source IPs (correlation only, not a blocklist):\n' | emit_stream
   printf '  Includes residential/ISP and CGNAT sources; correlate with malicious requests and timestamps before acting.\n' | emit_stream
   printf '  %s\n' "${ZSCALER_SOURCE_IPS[@]}" | emit_stream
+  printf '\nSAML/CVE-2026-88779 source IPs (correlation only, secondary reporting):\n' | emit_stream
+  printf '  Correlate with /saml/login or /cgi/samlauth requests and observation time before acting.\n' | emit_stream
+  printf '  %s\n' "${SAML_SOURCE_IPS[@]}" | emit_stream
   printf '\nPHP2Shell honeypot source IPs (not NetScaler attribution):\n' | emit_stream
   printf '  %s\n' "${PHP2SHELL_HONEYPOT_IPS[@]}" | emit_stream
   printf 'PHP2Shell behavior patterns:\n' | emit_stream
@@ -1336,12 +1359,25 @@ show_iocs() {
 
 live_artifacts() {
   section "LIVE: known file artifacts"
-  local p found=0
+  local p match d found=0
+  local relative_ioc_roots=(/var/netscaler /netscaler /var/vpn /nsconfig /var/tmp /tmp)
   for p in "${IOC_PATHS[@]}"; do
-    if [[ -e "$p" ]]; then
-      log ALERT "Found IOC/hunting path: $p"
-      ls -ald "$p" 2>&1 | emit_stream
-      found=1
+    if [[ "$p" == /* ]]; then
+      while IFS= read -r match; do
+        [[ -n "$match" ]] || continue
+        log ALERT "Found IOC/hunting path: $p -> $match"
+        ls -ald "$match" 2>&1 | emit_stream
+        found=1
+      done < <(compgen -G "$p" 2>/dev/null || true)
+    else
+      for d in "${relative_ioc_roots[@]}"; do
+        [[ -d "$d" ]] || continue
+        while IFS= read -r -d '' match; do
+          log ALERT "Found relative IOC/hunting filename: $p -> $match"
+          ls -ald "$match" 2>&1 | emit_stream
+          found=1
+        done < <(find "$d" -type f -name "$p" -print0 2>/dev/null)
+      done
     fi
   done
   (( found == 0 )) && log INFO "None of the built-in IOC paths currently exist."
@@ -1452,7 +1488,7 @@ live_http_logs() {
   local f
   for f in /var/log/httpaccess.log /var/log/httpaccess.log.* /var/log/httpaccess-vpn.log /var/log/httpaccess-vpn.log.* /var/log/httperror*; do
     [[ -r "$f" ]] || continue
-    grep -Ein '/admin_ui/common/css/ns/ui\.css|/vpn/js/rdx/core/lang/rdx_en\.json\.gz|/vpn/(media|scripts|theme)/|GetUserName|nsgclient|nsginstaller|\.deb|\.sig|receiver\.min|LogonUISimple\.html\.style|HTTP_NSC_|HTTP_X_UX' "$f" 2>/dev/null | tail -n 300 | emit_stream || true
+    grep -Ein '/admin_ui/common/css/ns/ui\.css|/vpn/js/rdx/core/lang/rdx_en\.json\.gz|/vpn/(media|scripts|theme)/|GetUserName|nsgclient|nsginstaller|\.deb|\.sig|receiver\.min|LogonUISimple\.html\.style|HTTP_NSC_|HTTP_X_UX|/nsconmsg|Team-NetScaler-Inventory|K:[A-Za-z0-9+/=]{8,}#' "$f" 2>/dev/null | tail -n 300 | emit_stream || true
   done
   log INFO "Investigate 404 responses with large bodies/long processing times and chronological gaps in access logs."
 }
@@ -1495,34 +1531,64 @@ live_cron() {
 
 live_accounts_config() {
   section "LIVE: privileged account / ns.conf pivots"
+  local f matches
   for f in /flash/nsconfig/ns.conf /nsconfig/ns.conf; do
     [[ -r "$f" ]] || continue
     log INFO "Checking $f"
-    grep -Ein 'sec_monitor|gw_health|add system user|bind system user.*superuser|update_result_3567cs|\.local_journal|receiver\.min' "$f" 2>/dev/null | emit_stream || true
-    if grep -Eiq 'sec_monitor' "$f" 2>/dev/null; then
-      log ALERT "Found sec_monitor in $f."
+    grep -Ein 'sec_monitor|gw_health|support1|add system user|bind system user.*superuser|update_result_3567cs|\.local_journal|receiver\.min' "$f" 2>/dev/null | emit_stream || true
+    matches=$(grep -Eio 'sec_monitor|gw_health|support1' "$f" 2>/dev/null | sort -u | tr '\n' ',' || true)
+    if [[ -n "$matches" ]]; then
+      matches=${matches%,}
+      log ALERT "Found watch-listed privileged account pivot(s) in $f: $matches."
     fi
   done
 }
 
+live_ssh_backdoor_pivots() {
+  section "LIVE: SSH backdoor key and Dropbear pivots"
+  local d f found=0
+  local key_dirs=(/root/.ssh /nsconfig/ssh /nsconfig/.ssh)
+  local key_regex='hGLHNG47ISWLin1Ik3o2KzgPLphQ3mjkGdp6DSeAiLo|lo@vps|ssh-ed25519[[:space:]]+AAAAC3NzaC1lZDI1NTE5AAAAIByuCHWk9qsqn0xD6eO4wSOwiF8b8m6Gb[+]s6[+]nue13s3'
+
+  for d in "${key_dirs[@]}"; do
+    [[ -d "$d" && -r "$d" ]] || continue
+    while IFS= read -r -d '' f; do
+      if grep -Eiq "$key_regex" "$f" 2>/dev/null; then
+        log ALERT "SSH backdoor key pivot found in $f."
+        grep -Ein "$key_regex" "$f" 2>/dev/null | emit_stream || true
+        found=1
+      fi
+    done < <(find "$d" -maxdepth 2 -type f \( -name 'authorized_keys*' -o -name '*.pub' -o -name 'known_keys*' \) -print0 2>/dev/null)
+  done
+
+  (( found == 0 )) && log INFO "No known SSH key pivots found in the checked NetScaler SSH directories."
+}
+
 live_network() {
   section "LIVE: listeners and connections"
+  local network_output=""
+  network_output=$(list_ipv4_network 2>/dev/null || true)
   if have sockstat; then
     log INFO "sockstat output (IPv4):"
-    list_ipv4_network | emit_stream || true
+    [[ -n "$network_output" ]] && printf '%s\n' "$network_output" | emit_stream
     log INFO "Listeners on 41000-41999 (Arctic Wolf nsmon observation):"
     sockstat -4 -l 2>/dev/null | grep -E ':(41[0-9]{3})([[:space:]]|$)' | emit_stream || true
   elif have netstat; then
-    list_ipv4_network | emit_stream || true
+    [[ -n "$network_output" ]] && printf '%s\n' "$network_output" | emit_stream
   else
     log WARN "Neither sockstat nor netstat is available."
+  fi
+
+  if [[ -n "$network_output" ]] && grep -Eq ':37512([^0-9]|$)' <<< "$network_output"; then
+    log ALERT "TCP/37512 appears in local network state; watchTowr reports this as a possible Dropbear SSH backdoor listener."
+    grep -E ':37512([^0-9]|$)' <<< "$network_output" | emit_stream || true
   fi
 
   local regex
   regex=$(build_network_ioc_regex)
 
   local conn_hits=""
-  conn_hits=$(list_ipv4_network 2>/dev/null | grep -E "$regex" || true)
+  conn_hits=$(grep -E "$regex" <<< "$network_output" || true)
   if [[ -n "$conn_hits" ]]; then
     printf '%s\n' "$conn_hits" | emit_stream
     log ALERT "Active connection matches a historical IOC IP."
@@ -1575,6 +1641,7 @@ live_all() {
   live_processes
   live_cron
   live_accounts_config
+  live_ssh_backdoor_pivots
   live_network
   live_ioc_logs
   live_hash_candidates
@@ -1657,6 +1724,7 @@ Live NetScaler threat hunt (read-only):
  13) SHA-256 checks on high-risk paths
  14) Show IOC list
  15) CVE-2026-88779 SAML configuration precondition
+ 16) SSH backdoor key pivots
   0) Back
 MENU
     printf 'Choice: '
@@ -1677,6 +1745,7 @@ MENU
       13) live_hash_candidates ;;
       14) show_iocs ;;
       15) live_cve_2026_88779 ;;
+      16) live_ssh_backdoor_pivots ;;
       0) return ;;
       *) printf 'Invalid choice.\n' ;;
     esac

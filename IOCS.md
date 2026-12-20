@@ -66,6 +66,17 @@ History references:
 - https://github.com/emilstahl/pitscaler/commit/1d882b2aa3f49a5bf894ae61676e2e3eb646e735
 - https://github.com/emilstahl/pitscaler/commit/62635359352c5fa7782b42a0de1ce20211ca3a27
 
+## Source Review - 2026-12-20
+
+The listed sources and the Poppelgaard fallback provenance were checked again. No new, primary-source-verifiable post-October campaign indicators were found. The helper adds these secondary or precise behavioral pivots from material already referenced above:
+
+- Four pre-disclosure SAML request sources (`38.60.206.53`, `38.60.212.144`, `149.102.254.17`, `130.94.19.84`) in a separate correlation-only group. They require matching `/saml/login` or `/cgi/samlauth` request context; a GET or scanner request is not proof of exploitation.
+- Sygnia investigation-derived filenames `80974ca9.sig` and `LoginIcon.sig`.
+- The GTIG-observed setuid command variant `chmod u+s /bin/sh`, alongside the existing mode-6555 pivot.
+- Secondary-report web/log pivots `/nsconmsg`, `Team-NetScaler-Inventory`, and a `K:<base64>#` User-Agent format.
+
+The review did not add `78.128.113.101`, unverified Platypus hashes/build strings, broad GreyNoise-tagged source lists, or Rubrik infrastructure because their campaign provenance was insufficient or their relevance was not NetScaler-specific.
+
 ## PHP2Shell CISA Probe / PoC Markers
 
 Source: https://raw.githubusercontent.com/cisagov/SIGMA_Rules/develop/CISA_SIGMA_261429_CVE_2026_109618-109619_PHP2Shell_TLP_CLEAR.yaml
@@ -310,6 +321,19 @@ Published 2026-10-16; added locally 2026-10-28. These 26 addresses complete the 
 ```
 
 The script keeps these in `ZSCALER_SOURCE_IPS`, separate from the main network array, but includes them in offline and live network matching. They are historical source-address pivots, not an unconditional blocklist. PitScaler's per-address context identifies many as residential/ISP or CGNAT infrastructure; unrelated subscribers may share or later receive these addresses. Validate the actual request, direction and observation time. Do not infer successful compromise or actor attribution from an IP match.
+
+### SAML/CVE-2026-88779 Sources (Secondary Correlation Only)
+
+Source: Thomas Poppelgaard checker notes, attributed there to Gotham Technology Group incident-response observations: https://github.com/ThomasPoppelgaard/netscaler-ctx697096-checker
+
+```text
+38.60.206.53
+38.60.212.144
+149.102.254.17
+130.94.19.84
+```
+
+These addresses were reported around pre-disclosure `/saml/login` or `/cgi/samlauth` requests, including crash-payload observations for `38.60.206.53`. Keep them as a separate correlation group and validate the exact path, request body, response, direction, and observation time. Scanner or unauthenticated GET activity alone is not proof of compromise.
 
 ### NetScaler community reports
 
@@ -577,6 +601,8 @@ Sources:
 /var/netscaler/gui/vpn/scripts/linux/1bd8a664.sig
 /netscaler/ns_gui/vpn/scripts/linux/nsgclient.sig
 /netscaler/ns_gui/vpn/scripts/linux/e6ee7c85.sig
+80974ca9.sig
+LoginIcon.sig
 /netscaler/ns_gui/vpn/c88771.json
 /vpn/media/nsgclient.ico
 /var/netscaler/logon/LogonPoint/.local_journal
@@ -671,6 +697,7 @@ p.txt
 /var/tmp/.nsmon/.state
 /var/tmp/.s
 /files/kw2-freebsd-x64-s11
+/nsconmsg
 Nx_7508.html
 Nx_7508.php
 Nx_7508.pl
@@ -994,6 +1021,7 @@ Examples include:
 - `/vpn/js/rdx/core/lang/rdx_en.json.gz`
 - `/logon/LogonPoint/tmindex.html`
 - `/nf/auth/doAuthentication.do`
+- `/nsconmsg`, `Team-NetScaler-Inventory`, and `K:<base64>#` User-Agent pivots from secondary incident-response reporting
 - `/nitro/v1/config/login`, `/nitro/v1/config/login?action=login`, `/nf/auth/getAuthenticationRequirements.do`, `/vpn/index.html`, and `/logon/LogonPoint/index.html`
 - `/epa/scripts/linux/nsepa.deb`
 - `vp_probe_nonexist`
@@ -1009,6 +1037,7 @@ Examples include:
 - `ns_monuploadd_err.pl`
 - `/var/netscaler/.ns_suidcmd`
 - `chmod 6555 /bin/sh`
+- `chmod u+s /bin/sh`, as used by the GTIG-observed installer web shell
 - `/var/run/httpd.pid`
 - suspicious activity involving `/vpn/media/` and `/vpn/scripts/`
 - suspicious activity involving `/nf/auth/doAuthentication.do` and `/logon/LogonPoint/Authentication/GetUserName`

@@ -371,7 +371,7 @@ Do not publish raw reports without reviewing and sanitizing them first.
 
 ## Coverage summary
 
-The script combines indicators and behavioral hunting ideas from public reporting available as of **2026-10-17**.
+The script combines indicators and behavioral hunting ideas from public reporting available as of **2026-12-20**.
 
 - Citrix / NetScaler: affected product context, vulnerability preconditions, SAML applicability checks, and remediation guidance.
 - NetScaler Console CVE-2026-107406 guidance: Console CVE Detection and upgrade workflow context; no standalone exact IOCs were published on the remediation page reviewed.
@@ -394,12 +394,15 @@ The script combines indicators and behavioral hunting ideas from public reportin
 - Huntback: ten-day decoy telemetry for CVE-2026-88771, including OOB proving, config theft, direct POST exfiltration, `ns_helper`, tunnel-fronted droppers (`pinggy.net`, `serveousercontent.com`), Perl droppers, hidden PHP webshell delivery, User-Agent payloads, and log-channel C2 markers.
 - Citrix NetScaler security bulletin blog: NetScaler Console IOC-scan guidance and the community-observed `/vpn/scripts/linux/nsgclient18_32.deb` pivot adjacent to `nsgclient18.deb`.
 - Zscaler ThreatLabz / Security Boulevard syndicated analysis: `Nx_7508` webshell/fingerprinting artifacts, `Nx_5936` discrepancy pivot, `Nx-zD` output marker, FreeBSD implant retrieval/execution path `/files/kw2-freebsd-x64-s11` to `/var/kw2s11`, `209.141.43.95` contextual infrastructure overlap with Sansec StyleSmuggler reporting, and PHP/Perl CGI enablement in `httpd.conf`.
+- Additional source-review pivots: separate SAML request-source correlation IPs, Sygnia `.sig` filenames, `/nsconmsg`, secondary-report User-Agent strings, and the observed `chmod u+s /bin/sh` persistence variant.
 
 ## Indicator reference
 
 See [IOCS.md](IOCS.md) for the built-in IP, domain, file/path, SHA-256, and behavioral hunting indicators.
 
 The 28 October source review adds missing coverage from older reports, not verified new attacks after 26 October: 26 Zscaler source IPs are kept in a separate correlation-only group, and the already documented TENEX/Rapid7 address `199.233.217.13` is now searched. Many Zscaler sources are residential/ISP or CGNAT addresses; do not use that group as a standalone blocklist. See the IOC reference for source dates, history checks, and the separate CTX697263 remediation update.
+
+The 20 December review added no unverified new campaign list. It added four secondary SAML-source pivots as a separate correlation group, two Sygnia artifact filenames, the GTIG SUID-command spelling, and secondary web-log pivots. It deliberately excluded an ambiguous IP, unverified Platypus hashes, generic scanner tags, and unrelated Platypus campaign infrastructure.
 
 These are historical hunting indicators, not a complete or permanent blocklist. An exact match needs surrounding context, and the absence of these indicators does not exclude exploitation.
 
